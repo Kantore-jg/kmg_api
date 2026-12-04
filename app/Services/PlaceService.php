@@ -56,6 +56,15 @@ class PlaceService
     {
         $previousBlockId = $place->market_block_id;
 
+        // A place marked available must not retain its previous merchant.
+        $status = $data['status'] ?? null;
+        if ($status instanceof PlaceStatus ? $status === PlaceStatus::Available : $status === PlaceStatus::Available->value) {
+            $data['chief_user_id'] = null;
+            $place->members()
+                ->where('role', PlaceMemberRole::Chief)
+                ->delete();
+        }
+
         $place->update($data);
         $this->syncMarketCounts($place->market_id);
         $this->syncBlockCounts($place->market_block_id);
