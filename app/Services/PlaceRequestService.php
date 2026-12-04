@@ -8,6 +8,7 @@ use App\Enums\UserRole;
 use App\Models\Place;
 use App\Models\PlaceRequest;
 use App\Models\User;
+use App\Notifications\PlaceRequestPendingNotification;
 use App\Notifications\PlaceRequestReviewedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -57,7 +58,10 @@ class PlaceRequestService
             ]],
         ]);
 
-        return $request->load(['user', 'market', 'place']);
+        $request->load(['user', 'market', 'place']);
+        $user->notify(new PlaceRequestPendingNotification($request));
+
+        return $request;
     }
 
     public function approve(PlaceRequest $request, User $reviewer, ?int $placeId = null): PlaceRequest

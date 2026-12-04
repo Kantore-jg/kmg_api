@@ -25,10 +25,20 @@ class PlaceRequestReviewedNotification extends Notification implements ShouldQue
     public function toMail(object $notifiable): MailMessage
     {
         $status = $this->decision === 'approved' ? 'approuvée' : 'rejetée';
-
-        return (new MailMessage)
+        $message = (new MailMessage)
             ->subject('Demande de place '.$status)
+            ->greeting('Bonjour '.$notifiable->name.',')
             ->line("Votre demande de place a été {$status}.")
             ->line('Marché : '.$this->placeRequest->market?->name);
+
+        if ($this->decision === 'approved' && $this->placeRequest->place) {
+            $message->line('Emplacement attribué : '.$this->placeRequest->place->number);
+        }
+
+        if ($this->decision === 'rejected' && $this->placeRequest->rejection_reason) {
+            $message->line('Motif : '.$this->placeRequest->rejection_reason);
+        }
+
+        return $message->line('Merci d’utiliser Akaguriro.');
     }
 }
