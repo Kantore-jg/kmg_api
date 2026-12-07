@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Notifications\ReceiptReviewedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PaymentReceiptService
@@ -54,71 +55,76 @@ class PaymentReceiptService
 
     public function create(User $user, array $data, UploadedFile $file): PaymentReceipt
     {
-        $place = Place::query()
-            ->with('block')
-            ->findOrFail($data['place_id']);
+        return DB::transaction(function () use ($user, $data, $file): PaymentReceipt {
+            // Serialize submissions for a place so simultaneous requests cannot both
+            // pass the duplicate check before either receipt is inserted.
+            $place = Place::query()
+                ->with('block')
+                ->lockForUpdate()
+                ->findOrFail($data['place_id']);
 
-        if ($place->status !== PlaceStatus::Occupied) {
-            throw ValidationException::withMessages([
-                'place_id' => ['Le loyer ne peut être déclaré que pour une place occupée.'],
+            if ($place->status !== PlaceStatus::Occupied) {
+                throw ValidationException::withMessages([
+                    'place_id' => ['Le loyer ne peut être déclaré que pour une place occupée.'],
+                ]);
+            }
+
+            if ((int) $place->chief_user_id !== (int) $user->id) {
+                throw ValidationException::withMessages([
+                    'place_id' => ['Cette place ne vous est pas assignée.'],
+                ]);
+            }
+
+            $year = (int) $data['period_year'];
+            $month = (int) $data['period_month'];
+            $expectedAmount = (int) ($place->block?->rent_amount ?? 0);
+
+            if ($expectedAmount <= 0) {
+                throw ValidationException::withMessages([
+                    'amount' => ['Le loyer du bloc n\'est pas configuré.'],
+                ]);
+            }
+
+            $method = PaymentMethod::query()->findOrFail($data['payment_method_id']);
+            if (! $method->is_active || (int) $method->market_id !== (int) $place->market_id) {
+                throw ValidationException::withMessages([
+                    'payment_method_id' => ['Moyen de paiement invalide pour ce marché.'],
+                ]);
+            }
+
+            $duplicate = PaymentReceipt::query()
+                ->where('place_id', $place->id)
+                ->where('period_year', $year)
+                ->where('period_month', $month)
+                ->whereIn('status', [ReceiptStatus::Pending->value, ReceiptStatus::Approved->value])
+                ->exists();
+
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'period_month' => ['Un paiement est déjà enregistré pour cette place et cette période.'],
+                ]);
+            }
+
+            $receipt = PaymentReceipt::create([
+                'user_id' => $user->id,
+                'market_id' => $place->market_id,
+                'place_id' => $place->id,
+                'period_year' => $year,
+                'period_month' => $month,
+                'payment_method_id' => $method->id,
+                'amount' => $expectedAmount,
+                'reference' => sprintf('%04d-%02d', $year, $month),
+                'file_path' => $this->fileStorage->store($file, 'receipts'),
+                'status' => ReceiptStatus::Pending,
+                'history' => [[
+                    'action' => 'submitted',
+                    'at' => now()->toIso8601String(),
+                    'by' => $user->id,
+                ]],
             ]);
-        }
 
-        if ((int) $place->chief_user_id !== (int) $user->id) {
-            throw ValidationException::withMessages([
-                'place_id' => ['Cette place ne vous est pas assignée.'],
-            ]);
-        }
-
-        $year = (int) $data['period_year'];
-        $month = (int) $data['period_month'];
-        $expectedAmount = (int) ($place->block?->rent_amount ?? 0);
-
-        if ($expectedAmount <= 0) {
-            throw ValidationException::withMessages([
-                'amount' => ['Le loyer du bloc n\'est pas configuré.'],
-            ]);
-        }
-
-        $method = PaymentMethod::query()->findOrFail($data['payment_method_id']);
-        if (! $method->is_active || (int) $method->market_id !== (int) $place->market_id) {
-            throw ValidationException::withMessages([
-                'payment_method_id' => ['Moyen de paiement invalide pour ce marché.'],
-            ]);
-        }
-
-        $duplicate = PaymentReceipt::query()
-            ->where('place_id', $place->id)
-            ->where('period_year', $year)
-            ->where('period_month', $month)
-            ->whereIn('status', [ReceiptStatus::Pending->value, ReceiptStatus::Approved->value])
-            ->exists();
-
-        if ($duplicate) {
-            throw ValidationException::withMessages([
-                'period_month' => ['Un paiement est déjà enregistré pour cette place et cette période.'],
-            ]);
-        }
-
-        $receipt = PaymentReceipt::create([
-            'user_id' => $user->id,
-            'market_id' => $place->market_id,
-            'place_id' => $place->id,
-            'period_year' => $year,
-            'period_month' => $month,
-            'payment_method_id' => $method->id,
-            'amount' => $expectedAmount,
-            'reference' => sprintf('%04d-%02d', $year, $month),
-            'file_path' => $this->fileStorage->store($file, 'receipts'),
-            'status' => ReceiptStatus::Pending,
-            'history' => [[
-                'action' => 'submitted',
-                'at' => now()->toIso8601String(),
-                'by' => $user->id,
-            ]],
-        ]);
-
-        return $receipt->load(['user', 'market', 'place', 'paymentMethod']);
+            return $receipt->load(['user', 'market', 'place', 'paymentMethod']);
+        });
     }
 
     public function approve(PaymentReceipt $receipt, User $reviewer): PaymentReceipt

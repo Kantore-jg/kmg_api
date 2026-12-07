@@ -113,6 +113,51 @@ class RentAndPaymentMethodApiTest extends TestCase
             ->assertJsonPath('data.place_id', $place->id);
     }
 
+    public function test_merchant_cannot_submit_a_second_receipt_for_a_pending_period(): void
+    {
+        $market = Market::factory()->create();
+        $block = MarketBlock::create([
+            'market_id' => $market->id,
+            'name' => 'Bloc A',
+            'rent_amount' => 20000,
+            'total_places' => 1,
+            'is_active' => true,
+        ]);
+        $merchant = User::factory()->create();
+        $merchant->assignRole(UserRole::Commercant->value);
+        $place = Place::create([
+            'market_id' => $market->id,
+            'market_block_id' => $block->id,
+            'number' => 'A-01',
+            'status' => PlaceStatus::Occupied,
+            'chief_user_id' => $merchant->id,
+        ]);
+        $method = PaymentMethod::create([
+            'market_id' => $market->id,
+            'name' => 'Lumicash',
+            'type' => 'mobile_money',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($merchant);
+        $payload = [
+            'place_id' => $place->id,
+            'period_year' => now()->year,
+            'period_month' => now()->month,
+            'payment_method_id' => $method->id,
+            'file' => UploadedFile::fake()->image('quittance.jpg'),
+        ];
+
+        $this->post('/api/v1/receipts', $payload)->assertCreated();
+        $payload['file'] = UploadedFile::fake()->image('quittance-retry.jpg');
+
+        $this->post('/api/v1/receipts', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('period_month');
+
+        $this->assertDatabaseCount('payment_receipts', 1);
+    }
+
     public function test_vacant_place_is_excluded_from_expected_rent(): void
     {
         $market = Market::factory()->create();
