@@ -14,13 +14,14 @@ class Place extends Model
 
     protected $fillable = [
         'market_id', 'market_block_id', 'number', 'qr_code', 'status',
-        'category', 'latitude', 'longitude', 'chief_user_id',
+        'category', 'latitude', 'longitude', 'chief_user_id', 'chief_assigned_at',
     ];
 
     protected function casts(): array
     {
         return [
             'status' => PlaceStatus::class,
+            'chief_assigned_at' => 'datetime',
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
         ];

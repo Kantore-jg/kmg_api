@@ -58,6 +58,7 @@ class PlaceService
     public function update(Place $place, array $data, ?User $actor = null): Place
     {
         $previousBlockId = $place->market_block_id;
+        $previousStatus = $place->status instanceof PlaceStatus ? $place->status->value : $place->status;
         $previousChiefId = $place->chief_user_id;
         $previousChiefName = $previousChiefId ? User::find($previousChiefId)?->name : null;
 
@@ -65,12 +66,29 @@ class PlaceService
         $status = $data['status'] ?? null;
         if ($status instanceof PlaceStatus ? $status === PlaceStatus::Available : $status === PlaceStatus::Available->value) {
             $data['chief_user_id'] = null;
+            $data['chief_assigned_at'] = null;
             $place->members()
                 ->where('role', PlaceMemberRole::Chief)
                 ->delete();
         }
 
         $place->update($data);
+        $updatedStatus = $place->status instanceof PlaceStatus ? $place->status->value : $place->status;
+        if ($updatedStatus === PlaceStatus::Maintenance->value && $previousStatus !== PlaceStatus::Maintenance->value) {
+            $this->activityService->record(
+                'place.maintenance',
+                $place->market_id,
+                $place->id,
+                $place->chief_user_id,
+                $actor?->id,
+                [
+                    'previous_merchant_name' => $previousChiefName,
+                    'previous_status' => $previousStatus,
+                    'place_number' => $place->number,
+                ],
+            );
+        }
+
         if ($previousChiefId && ! $place->chief_user_id) {
             $this->activityService->record(
                 'place.unassigned',
@@ -107,6 +125,7 @@ class PlaceService
     public function assignChief(Place $place, User $user, ?User $actor = null): Place
     {
         $previousChief = $place->chief_user_id ? User::find($place->chief_user_id) : null;
+        $assignmentChanged = (int) $place->chief_user_id !== (int) $user->id;
         PlaceMember::query()
             ->where('place_id', $place->id)
             ->where('role', PlaceMemberRole::Chief)
@@ -119,12 +138,15 @@ class PlaceService
 
         $place->update([
             'chief_user_id' => $user->id,
+            'chief_assigned_at' => $assignmentChanged || ! $place->chief_assigned_at
+                ? now()
+                : $place->chief_assigned_at,
             'status' => PlaceStatus::Occupied,
         ]);
 
-        if ((int) $previousChief?->id !== (int) $user->id) {
+        if ($assignmentChanged) {
             $this->activityService->record(
-                'place.assigned',
+                $previousChief ? 'place.mutated' : 'place.assigned',
                 $place->market_id,
                 $place->id,
                 $user->id,

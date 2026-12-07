@@ -29,6 +29,8 @@ class RentSummaryService
             ]);
         }
 
+        $period = Carbon::create($year, $month, 1)->startOfMonth();
+
         $placesQuery = Place::query()
             ->with(['block', 'chief', 'market'])
             ->where('status', PlaceStatus::Occupied)
@@ -38,7 +40,16 @@ class RentSummaryService
             $placesQuery->where('market_id', $marketId);
         }
 
-        $places = $placesQuery->orderBy('number')->get();
+        $places = $placesQuery->orderBy('number')->get()
+            ->filter(function (Place $place) use ($period) {
+                // Bill the whole assignment month, but never charge periods before
+                // the merchant took responsibility for the place.
+                $assignedAt = $place->chief_assigned_at ?? $place->created_at;
+
+                return ! $assignedAt
+                    || Carbon::parse($assignedAt)->startOfMonth()->lte($period);
+            })
+            ->values();
 
         $receiptsQuery = PaymentReceipt::query()
             ->with(['paymentMethod', 'user', 'place'])
@@ -52,7 +63,6 @@ class RentSummaryService
 
         $receipts = $receiptsQuery->get()->groupBy('place_id');
 
-        $period = Carbon::create($year, $month, 1)->startOfMonth();
         $isPastPeriod = $period->lt(now()->startOfMonth());
 
         $rows = [];

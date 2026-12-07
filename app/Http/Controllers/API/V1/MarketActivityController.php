@@ -21,7 +21,7 @@ class MarketActivityController extends Controller
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'market_id' => ['nullable', 'integer', 'exists:markets,id'],
             'category' => ['nullable', 'in:payments,assignments'],
-            'event_type' => ['nullable', 'in:rent.submitted,rent.approved,rent.rejected,place.assigned,place.unassigned'],
+            'event_type' => ['nullable', 'in:rent.submitted,rent.approved,rent.rejected,place.assigned,place.mutated,place.unassigned,place.maintenance'],
         ]);
         $filters['from'] = Carbon::createFromFormat('Y-m-d', $filters['from'], 'Africa/Bujumbura')
             ->startOfDay()->utc()->toDateTimeString();

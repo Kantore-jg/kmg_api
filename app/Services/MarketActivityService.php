@@ -51,7 +51,12 @@ class MarketActivityService
         if (($filters['category'] ?? null) === 'payments') {
             $query->whereIn('event_type', ['rent.submitted', 'rent.approved', 'rent.rejected']);
         } elseif (($filters['category'] ?? null) === 'assignments') {
-            $query->whereIn('event_type', ['place.assigned', 'place.unassigned']);
+            $query->whereIn('event_type', [
+                'place.assigned',
+                'place.mutated',
+                'place.unassigned',
+                'place.maintenance',
+            ]);
         }
 
         if (! empty($filters['event_type'])) {

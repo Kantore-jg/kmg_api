@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Notifications\ReceiptReviewedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -78,6 +79,14 @@ class PaymentReceiptService
 
             $year = (int) $data['period_year'];
             $month = (int) $data['period_month'];
+            $assignmentDate = $place->chief_assigned_at ?? $place->created_at;
+            $rentPeriod = Carbon::create($year, $month, 1)->startOfMonth();
+            if ($assignmentDate && Carbon::parse($assignmentDate)->startOfMonth()->gt($rentPeriod)) {
+                throw ValidationException::withMessages([
+                    'period_month' => ['Aucun loyer n’est dû pour cette place avant la date d’affectation.'],
+                ]);
+            }
+
             $expectedAmount = (int) ($place->block?->rent_amount ?? 0);
 
             if ($expectedAmount <= 0) {

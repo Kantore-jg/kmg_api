@@ -19,6 +19,7 @@ class PlaceResource extends JsonResource
             'category' => $this->category,
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
+            'chief_assigned_at' => $this->chief_assigned_at?->toIso8601String(),
             'chief' => new UserResource($this->whenLoaded('chief')),
             'members' => PlaceMemberResource::collection($this->whenLoaded('members')),
             'market' => new MarketResource($this->whenLoaded('market')),
