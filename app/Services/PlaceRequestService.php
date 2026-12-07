@@ -91,7 +91,7 @@ class PlaceRequestService
                 'history' => $history,
             ]);
 
-            $this->placeService->assignChief($place, $request->user);
+            $this->placeService->assignChief($place, $request->user, $reviewer);
             $request->user->syncRoles([UserRole::Commercant->value]);
 
             $request->user->notify(new PlaceRequestReviewedNotification($request, 'approved'));

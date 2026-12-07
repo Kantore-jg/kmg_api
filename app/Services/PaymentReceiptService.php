@@ -18,6 +18,7 @@ class PaymentReceiptService
 {
     public function __construct(
         private FileStorageService $fileStorage,
+        private MarketActivityService $activityService,
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -123,6 +124,13 @@ class PaymentReceiptService
                 ]],
             ]);
 
+            $this->activityService->record('rent.submitted', $place->market_id, $place->id, $user->id, $user->id, [
+                'amount' => $expectedAmount,
+                'period_year' => $year,
+                'period_month' => $month,
+                'place_number' => $place->number,
+            ]);
+
             return $receipt->load(['user', 'market', 'place', 'paymentMethod']);
         });
     }
@@ -137,6 +145,13 @@ class PaymentReceiptService
             'reviewed_by' => $reviewer->id,
             'reviewed_at' => now(),
             'history' => $history,
+        ]);
+
+        $this->activityService->record('rent.approved', $receipt->market_id, $receipt->place_id, $receipt->user_id, $reviewer->id, [
+            'amount' => (float) $receipt->amount,
+            'period_year' => $receipt->period_year,
+            'period_month' => $receipt->period_month,
+            'place_number' => $receipt->place?->number,
         ]);
 
         $receipt->user->notify(new ReceiptReviewedNotification($receipt, 'approved'));
@@ -155,6 +170,14 @@ class PaymentReceiptService
             'reviewed_at' => now(),
             'rejection_reason' => $reason,
             'history' => $history,
+        ]);
+
+        $this->activityService->record('rent.rejected', $receipt->market_id, $receipt->place_id, $receipt->user_id, $reviewer->id, [
+            'amount' => (float) $receipt->amount,
+            'period_year' => $receipt->period_year,
+            'period_month' => $receipt->period_month,
+            'reason' => $reason,
+            'place_number' => $receipt->place?->number,
         ]);
 
         $receipt->user->notify(new ReceiptReviewedNotification($receipt, 'rejected'));

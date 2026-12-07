@@ -1,9 +1,10 @@
 <?php
 
 use App\Http\Controllers\API\V1\AuthController;
-use App\Http\Controllers\API\V1\MerchantController;
+use App\Http\Controllers\API\V1\MarketActivityController;
 use App\Http\Controllers\API\V1\MarketBlockController;
 use App\Http\Controllers\API\V1\MarketController;
+use App\Http\Controllers\API\V1\MerchantController;
 use App\Http\Controllers\API\V1\PaymentMethodController;
 use App\Http\Controllers\API\V1\PaymentReceiptController;
 use App\Http\Controllers\API\V1\PlaceController;
@@ -48,6 +49,10 @@ Route::prefix('v1')->group(function () {
 
         Route::middleware(['permission:manage_places|view_market_ops'])->group(function () {
             Route::get('place-requests', [PlaceRequestController::class, 'index']);
+        });
+
+        Route::middleware(['permission:view_market_ops'])->group(function () {
+            Route::get('market-activities', [MarketActivityController::class, 'index']);
         });
 
         Route::middleware(['permission:manage_places'])->group(function () {

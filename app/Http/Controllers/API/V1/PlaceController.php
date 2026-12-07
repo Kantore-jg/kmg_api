@@ -5,8 +5,8 @@ namespace App\Http\Controllers\API\V1;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Place\AssignChiefRequest;
-use App\Http\Requests\Place\UpdatePlaceRequest;
 use App\Http\Requests\Place\StorePlaceRequest;
+use App\Http\Requests\Place\UpdatePlaceRequest;
 use App\Http\Resources\PlaceResource;
 use App\Models\Place;
 use App\Models\User;
@@ -47,7 +47,7 @@ class PlaceController extends Controller
     {
         $this->authorize('update', $place);
 
-        $place = $this->placeService->update($place, $request->validated());
+        $place = $this->placeService->update($place, $request->validated(), $request->user());
 
         return ApiResponse::success(new PlaceResource($place), 'Place mise à jour');
     }
@@ -57,7 +57,7 @@ class PlaceController extends Controller
         $this->authorize('update', $place);
 
         $user = User::findOrFail($request->validated('user_id'));
-        $place = $this->placeService->assignChief($place, $user);
+        $place = $this->placeService->assignChief($place, $user, $request->user());
 
         return ApiResponse::success(new PlaceResource($place), 'Chef de place assigné');
     }
