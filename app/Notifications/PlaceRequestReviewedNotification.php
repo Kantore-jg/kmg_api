@@ -4,11 +4,10 @@ namespace App\Notifications;
 
 use App\Models\PlaceRequest;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class PlaceRequestReviewedNotification extends Notification implements ShouldQueue
+class PlaceRequestReviewedNotification extends Notification
 {
     use Queueable;
 

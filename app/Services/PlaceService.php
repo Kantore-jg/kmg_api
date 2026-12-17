@@ -9,6 +9,7 @@ use App\Models\MarketBlock;
 use App\Models\Place;
 use App\Models\PlaceMember;
 use App\Models\User;
+use App\Notifications\PlaceAssignedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
@@ -17,6 +18,7 @@ class PlaceService
     public function __construct(
         private MarketBlockService $blockService,
         private MarketActivityService $activityService,
+        private EmailNotificationService $emailNotifications,
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -122,7 +124,7 @@ class PlaceService
         $this->syncBlockCounts($blockId);
     }
 
-    public function assignChief(Place $place, User $user, ?User $actor = null): Place
+    public function assignChief(Place $place, User $user, ?User $actor = null, bool $notifyUser = true): Place
     {
         $previousChief = $place->chief_user_id ? User::find($place->chief_user_id) : null;
         $assignmentChanged = (int) $place->chief_user_id !== (int) $user->id;
@@ -160,7 +162,12 @@ class PlaceService
 
         $this->syncMarketCounts($place->market_id);
 
-        return $place->fresh(['market', 'block', 'chief', 'members.user']);
+        $assignedPlace = $place->fresh(['market', 'block', 'chief', 'members.user']);
+        if ($assignmentChanged && $notifyUser) {
+            $this->emailNotifications->send($user, new PlaceAssignedNotification($assignedPlace));
+        }
+
+        return $assignedPlace;
     }
 
     public function addMember(Place $place, User $user): PlaceMember

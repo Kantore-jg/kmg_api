@@ -8,6 +8,7 @@ use App\Models\PaymentMethod;
 use App\Models\PaymentReceipt;
 use App\Models\Place;
 use App\Models\User;
+use App\Notifications\ReceiptSubmittedNotification;
 use App\Notifications\ReceiptReviewedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
@@ -20,6 +21,7 @@ class PaymentReceiptService
     public function __construct(
         private FileStorageService $fileStorage,
         private MarketActivityService $activityService,
+        private EmailNotificationService $emailNotifications,
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -57,7 +59,7 @@ class PaymentReceiptService
 
     public function create(User $user, array $data, UploadedFile $file): PaymentReceipt
     {
-        return DB::transaction(function () use ($user, $data, $file): PaymentReceipt {
+        $receipt = DB::transaction(function () use ($user, $data, $file): PaymentReceipt {
             // Serialize submissions for a place so simultaneous requests cannot both
             // pass the duplicate check before either receipt is inserted.
             $place = Place::query()
@@ -142,6 +144,14 @@ class PaymentReceiptService
 
             return $receipt->load(['user', 'market', 'place', 'paymentMethod']);
         });
+
+        $this->emailNotifications->send($user, new ReceiptSubmittedNotification($receipt));
+        $this->emailNotifications->sendToMarketManagers(
+            (int) $receipt->market_id,
+            new ReceiptSubmittedNotification($receipt, true),
+        );
+
+        return $receipt;
     }
 
     public function approve(PaymentReceipt $receipt, User $reviewer): PaymentReceipt
@@ -163,7 +173,7 @@ class PaymentReceiptService
             'place_number' => $receipt->place?->number,
         ]);
 
-        $receipt->user->notify(new ReceiptReviewedNotification($receipt, 'approved'));
+        $this->emailNotifications->send($receipt->user, new ReceiptReviewedNotification($receipt, 'approved'));
 
         return $receipt->fresh(['user', 'market', 'place', 'reviewer', 'paymentMethod']);
     }
@@ -189,7 +199,7 @@ class PaymentReceiptService
             'place_number' => $receipt->place?->number,
         ]);
 
-        $receipt->user->notify(new ReceiptReviewedNotification($receipt, 'rejected'));
+        $this->emailNotifications->send($receipt->user, new ReceiptReviewedNotification($receipt, 'rejected'));
 
         return $receipt->fresh(['user', 'market', 'place', 'reviewer', 'paymentMethod']);
     }

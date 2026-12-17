@@ -10,6 +10,7 @@ use App\Models\PlaceRequest;
 use App\Models\User;
 use App\Notifications\PlaceRequestPendingNotification;
 use App\Notifications\PlaceRequestReviewedNotification;
+use App\Notifications\NewPlaceRequestNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +19,7 @@ class PlaceRequestService
 {
     public function __construct(
         private PlaceService $placeService,
+        private EmailNotificationService $emailNotifications,
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -59,14 +61,15 @@ class PlaceRequestService
         ]);
 
         $request->load(['user', 'market', 'place']);
-        $user->notify(new PlaceRequestPendingNotification($request));
+        $this->emailNotifications->send($user, new PlaceRequestPendingNotification($request));
+        $this->emailNotifications->sendToMarketManagers($request->market_id, new NewPlaceRequestNotification($request));
 
         return $request;
     }
 
     public function approve(PlaceRequest $request, User $reviewer, ?int $placeId = null): PlaceRequest
     {
-        return DB::transaction(function () use ($request, $reviewer, $placeId) {
+        $approvedRequest = DB::transaction(function () use ($request, $reviewer, $placeId) {
             if ($request->user->hasAssignedPlace()) {
                 throw ValidationException::withMessages([
                     'user' => ['Ce demandeur a déjà une place assignée.'],
@@ -91,13 +94,15 @@ class PlaceRequestService
                 'history' => $history,
             ]);
 
-            $this->placeService->assignChief($place, $request->user, $reviewer);
+            $this->placeService->assignChief($place, $request->user, $reviewer, false);
             $request->user->syncRoles([UserRole::Commercant->value]);
-
-            $request->user->notify(new PlaceRequestReviewedNotification($request, 'approved'));
 
             return $request->fresh(['user', 'market', 'place', 'reviewer']);
         });
+
+        $this->emailNotifications->send($approvedRequest->user, new PlaceRequestReviewedNotification($approvedRequest, 'approved'));
+
+        return $approvedRequest;
     }
 
     public function reject(PlaceRequest $request, User $reviewer, string $reason): PlaceRequest
@@ -118,7 +123,7 @@ class PlaceRequestService
             'history' => $history,
         ]);
 
-        $request->user->notify(new PlaceRequestReviewedNotification($request, 'rejected'));
+        $this->emailNotifications->send($request->user, new PlaceRequestReviewedNotification($request, 'rejected'));
 
         return $request->fresh(['user', 'market', 'reviewer']);
     }
